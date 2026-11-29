@@ -73,10 +73,15 @@ int __start(int argc, char *argv[], void *startaddr, ModuleInfo_t *mi)
     //Attach filesystem to iomanX
     mmce_fs_register();
 
+#ifndef MMCE_OLD_MODLOAD
     // If modload has certain flags set indicating new version,
     // set the unloadable flag
     if (mi && ((mi->newflags & 2) != 0))
         mi->newflags |= 0x10;
+#else
+    // MODLOAD 1.5 (PSBBN IOPRP) passes no ModuleInfo_t: $a3 is garbage
+    (void)mi;
+#endif
     return MODULE_RESIDENT_END;
 }
 

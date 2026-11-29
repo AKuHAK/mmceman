@@ -13,6 +13,11 @@ all: $(IOP_BIN)
 clean:
 	rm -f -r $(IOP_OBJS) $(IOP_BIN)
 
+# PSBBN (IOPRP with MODLOAD 1.5): make OLD_MODLOAD=1
+ifeq ($(OLD_MODLOAD), 1)
+  IOP_CFLAGS += -DMMCE_OLD_MODLOAD
+endif
+
 ifeq ($(DEBUG), 1)
   $(info -- MMCEMAN debug enabled)
   IOP_CFLAGS += -DDEBUG
