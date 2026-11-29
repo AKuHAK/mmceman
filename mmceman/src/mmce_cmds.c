@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdio.h>
 #include <sysclib.h>
 #include <tamtypes.h>
@@ -312,6 +313,62 @@ int mmce_cmd_set_card_channel(u8 type, u16 card, u16 chan)
         DPRINTF("%s ERROR: Invalid response from card. Got 0x%x, Expected 0x%x\n", __func__, rdbuf[0x1], MMCE_REPLY_CONST);
         return -1;
     }
+
+    return 0;
+}
+
+int mmce_cmd_fs_getfree(struct mmce_fs_free_space *out)
+{
+    int res;
+    int i;
+    u64 total = 0;
+    u64 free = 0;
+
+    u8 wrbuf[0x4];
+    u8 rdbuf[0x1a];
+
+    wrbuf[0x0] = MMCE_ID;                   //identifier
+    wrbuf[0x1] = MMCE_CMD_FS_DEVCTL;        //command
+    wrbuf[0x2] = MMCE_RESERVED;             //reserved byte
+    wrbuf[0x3] = MMCE_FS_DEVCTL_GETFREE;    //subcommand
+
+    //The card answers within ~100ms (BUSY if still counting), older firmware not at all
+    mmce_sio2_lock();
+    res = mmce_sio2_tx_rx_pio(sizeof(wrbuf), sizeof(rdbuf), wrbuf, rdbuf, &timeout_200ms);
+    mmce_sio2_unlock();
+    if (res == -1) {
+        DPRINTF("%s ERROR: Timedout waiting for /ACK\n", __func__);
+        return -EIO;
+    }
+
+    if (rdbuf[0x1] != MMCE_REPLY_CONST) {
+        DPRINTF("%s ERROR: Invalid response from card. Got 0x%x, Expected 0x%x\n", __func__, rdbuf[0x1], MMCE_REPLY_CONST);
+        return -EIO;
+    }
+
+    switch (rdbuf[0x4]) {
+        case MMCE_FS_DEVCTL_OK:
+        break;
+        case MMCE_FS_DEVCTL_BUSY:
+            return -EAGAIN;
+        case MMCE_FS_DEVCTL_UNSUPPORTED:
+            return -ENOTSUP;
+        default:
+            DPRINTF("%s ERROR: card returned status %i\n", __func__, rdbuf[0x4]);
+            return -EIO;
+    }
+
+    for (i = 0; i < 8; i++) {
+        total = (total << 8) | rdbuf[0x5 + i];
+        free  = (free << 8)  | rdbuf[0xd + i];
+    }
+
+    out->total = total;
+    out->free = free;
+    out->cluster_size = rdbuf[0x15] << 24 | rdbuf[0x16] << 16 | rdbuf[0x17] << 8 | rdbuf[0x18];
+    out->reserved = 0;
+
+    DPRINTF("%s total: %u MB, free: %u MB\n", __func__, (u32)(total >> 20), (u32)(free >> 20));
 
     return 0;
 }

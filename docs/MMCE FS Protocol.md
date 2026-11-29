@@ -509,7 +509,39 @@ Notes:
 If an error occurs, the MMCE is to send a pos value of -1/0xFFFFFFFF and copy the errno
 value to the status struct for the PS2 to obtain later. (get status not implemented yet)
 
-### 0x54 - File: devctl [N/A]
+### 0x54 - File: devctl [implemented: GETFREE]
+Device control, the subcommand selects the operation. A device answers a
+subcommand it does not know with status 0x03 (unsupported).
+
+Packet #1:
+| offset | out | in | description |
+| --- | --- | --- | --- |
+| 0x03 | var | 0x00 | Subcommand (0x01 = GETFREE) |
+| 0x04 | 0xff | var | Status (0 = Okay, 1 = Busy, 2 = Error, 3 = Unsupported) |
+| 0x05 | 0xff | var | Total bytes >> 56 |
+| 0x06-0x0b | 0xff | var | Total bytes >> 48 ... >> 8 |
+| 0x0c | 0xff | var | Total bytes |
+| 0x0d | 0xff | var | Free bytes >> 56 |
+| 0x0e-0x13 | 0xff | var | Free bytes >> 48 ... >> 8 |
+| 0x14 | 0xff | var | Free bytes |
+| 0x15 | 0xff | var | Cluster size >> 24 |
+| 0x16 | 0xff | var | Cluster size >> 16 |
+| 0x17 | 0xff | var | Cluster size >> 8 |
+| 0x18 | 0xff | var | Cluster size |
+| 0x19 | 0xff | 0xff | Termination byte |
+
+Notes:
+GETFREE: counting free clusters can take seconds on a large FAT32 volume (the
+whole FAT is read), longer than the PS2 can wait inside a packet. The device
+starts the count in the background and answers Busy if it is not done within
+~100ms; the PS2 then asks again later and gets the finished result. Values are
+undefined unless the status is Okay.
+
+On the IOP, mmceman exposes it as devctl `MMCE_DEVCTL_GETFREE` (0x5401) on
+`mmce0:`/`mmce1:` with a 24-byte `struct mmce_fs_free_space` output buffer
+(total, free: u64; cluster_size, reserved: u32). It returns 0, -EAGAIN (busy,
+ask again), -ENOTSUP or -EIO (no answer: firmware without devctl).
+
 ### 0x55 - File: symlink [N/A]
 ### 0x56 - File: readlink [N/A]
 ### 0x57 - File: ioctl2 [N/A]
