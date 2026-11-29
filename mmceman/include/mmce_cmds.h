@@ -39,7 +39,34 @@ enum mmce_cmds_fs {
     MMCE_CMD_FS_CHSTAT = 0x4d,
     MMCE_CMD_FS_RENAME = 0x4e,
     MMCE_CMD_FS_LSEEK64 = 0x53,
+    MMCE_CMD_FS_DEVCTL = 0x54,
     MMCE_CMD_FS_READ_SECTOR = 0x58,
+};
+
+//MMCE_CMD_FS_DEVCTL subcommands and status byte
+enum mmce_fs_devctl_sub {
+    MMCE_FS_DEVCTL_GETFREE = 0x01,
+};
+
+enum mmce_fs_devctl_status {
+    MMCE_FS_DEVCTL_OK = 0x00,
+    MMCE_FS_DEVCTL_BUSY = 0x01,
+    MMCE_FS_DEVCTL_ERROR = 0x02,
+    MMCE_FS_DEVCTL_UNSUPPORTED = 0x03,
+};
+
+//devctl codes for MMCE_CMD_FS_DEVCTL: (command << 8) | subcommand
+enum mmce_devctl {
+    //buf: struct mmce_fs_free_space. Returns 0, -EAGAIN while the card is
+    //still counting free clusters (ask again), or -EIO / -ENOTSUP.
+    MMCE_DEVCTL_GETFREE = (MMCE_CMD_FS_DEVCTL << 8) | MMCE_FS_DEVCTL_GETFREE,
+};
+
+struct mmce_fs_free_space {
+    u64 total;          //volume size in bytes
+    u64 free;           //free bytes
+    u32 cluster_size;   //bytes per cluster
+    u32 reserved;
 };
 
 enum mmce_cmds_ioctl {
@@ -57,5 +84,6 @@ int mmce_cmd_get_gameid(void *ptr);
 int mmce_cmd_set_gameid(void *ptr);
 int mmce_cmd_reset(void);
 int mmce_cmd_set_card_channel(u8 type, u16 card, u16 chan);
+int mmce_cmd_fs_getfree(struct mmce_fs_free_space *out);
 
 #endif

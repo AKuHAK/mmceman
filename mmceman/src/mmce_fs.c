@@ -1112,6 +1112,15 @@ int mmce_fs_devctl(iomanX_iop_file_t *fd, const char *name, int cmd, void *arg, 
         }
         break;
 
+        case MMCE_DEVCTL_GETFREE:
+            //buf is word aligned (fileXio return buffer)
+            if (buf == NULL || buflen < sizeof(struct mmce_fs_free_space)) {
+                res = -EINVAL;
+                break;
+            }
+            res = mmce_cmd_fs_getfree((struct mmce_fs_free_space *)buf);
+        break;
+
         case MMCE_SETTINGS_ACK_WAIT_CYCLES:
             args = *(u32*)arg;
             mmce_sio2_update_ack_wait_cycles(args);
