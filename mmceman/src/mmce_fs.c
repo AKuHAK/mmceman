@@ -1118,6 +1118,15 @@ int mmce_fs_devctl(iomanX_iop_file_t *fd, const char *name, int cmd, void *arg, 
                 res = -EINVAL;
                 break;
             }
+            //Stock firmware does not know the command and may then miss
+            //the next one: only send it when PING lists it
+            res = mmce_cmd_get_caps();
+            if (res < 0)
+                break;
+            if (!(res & MMCE_CAP_GETFREE)) {
+                res = -ENOTSUP;
+                break;
+            }
             res = mmce_cmd_fs_getfree((struct mmce_fs_free_space *)buf);
         break;
 
