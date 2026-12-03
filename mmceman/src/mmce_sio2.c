@@ -21,6 +21,13 @@ iop_sys_clock_t timeout_200ms;
 iop_sys_clock_t timeout_1s;
 iop_sys_clock_t timeout_2s;
 
+/* Without a device on the port the SIO2 transfer never completes, so every
+ * command waits out its full timeout (1-2 s) with SIO2 locked, and the pad
+ * (PADMAN) stalls for that long.  After a timeout the port is marked absent
+ * and transfers wait only timeout_absent until the device answers again. */
+static iop_sys_clock_t timeout_absent;
+static u8 mmce_port_absent[2];
+
 static void mmce_sio2_clear_queue_and_settle(void)
 {
     volatile int delay;
@@ -45,6 +52,10 @@ static int mmce_sio2_wait_for_transfer(iop_sys_clock_t *timeout)
 {
     iop_sys_clock_t start;
     iop_sys_clock_t current;
+    u8 *absent = &mmce_port_absent[mmce_port & 1];
+
+    if (*absent)
+        timeout = &timeout_absent;
 
     GetSystemTime(&start);
 
@@ -58,12 +69,14 @@ static int mmce_sio2_wait_for_transfer(iop_sys_clock_t *timeout)
         if (elapsed_hi > timeout->hi ||
             (elapsed_hi == timeout->hi && elapsed_lo >= timeout->lo)) {
             DPRINTF("SIO2 transfer timed out\n");
+            *absent = 1;
             mmce_sio2_reset_and_settle();
             inl_sio2_stat_set(0x3);
             return -1;
         }
     }
 
+    *absent = 0;
     inl_sio2_stat_set(0x3);
     mmce_sio2_clear_queue_and_settle();
     return 0;
@@ -94,6 +107,10 @@ int mmce_sio2_init()
     //2s
     timeout_2s.hi = 0x0;
     timeout_2s.lo = 0x4650000;
+
+    //20ms
+    timeout_absent.hi = 0x0;
+    timeout_absent.lo = 0xb4000;
 
     mmce_sio2_port_ctrl1 =
         PCTRL0_ATT_LOW_PER(0x5)      |
