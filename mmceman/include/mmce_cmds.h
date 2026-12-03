@@ -20,7 +20,20 @@ enum mmce_cmds {
     MMCE_CMD_SET_CARD_CHANNEL,
     MMCE_SETTINGS_ACK_WAIT_CYCLES,
     MMCE_SETTINGS_SET_ALARMS,
+    MMCE_CMD_DBG_IO = 0x70,
 };
+
+//Capabilities, answered by newer firmware to the reserved byte of PING
+//(older firmware answers 0x00). High nibble = signature.
+#define MMCE_CAPS_SIGNATURE_MASK 0xF0
+#define MMCE_CAPS_SIGNATURE 0xD0
+#define MMCE_CAP_DBG_IO     0x01
+#define MMCE_CAP_GETFREE    0x02
+
+//MMCE_CMD_DBG_IO: one SIO2 transfer is 7 + wlen + rmax bytes
+#define MMCE_DBG_IO_MAX     248
+#define MMCE_DBG_IO_RMAX    120
+#define MMCE_DBG_FLAG_HOST_OPEN 0x01
 
 enum mmce_cmds_fs {
     MMCE_CMD_FS_OPEN = 0x40,
@@ -60,6 +73,14 @@ enum mmce_devctl {
     //buf: struct mmce_fs_free_space. Returns 0, -EAGAIN while the card is
     //still counting free clusters (ask again), or -EIO / -ENOTSUP.
     MMCE_DEVCTL_GETFREE = (MMCE_CMD_FS_DEVCTL << 8) | MMCE_FS_DEVCTL_GETFREE,
+
+    //Debug console on the card's USB port. arg: bytes to send (any length),
+    //buf: room for bytes typed on the host. Returns the number of bytes put
+    //in buf (bits 0-15) | MMCE_DBG_FLAG_* << 16, -ENOTSUP if the firmware
+    //lacks the command (nothing is sent to it), -EIO on a failed transfer.
+    MMCE_DEVCTL_DBG_IO = (MMCE_CMD_DBG_IO << 8) | 0x01,
+    //Returns the capability byte from PING (0 for older firmware), -EIO.
+    MMCE_DEVCTL_CAPS = (MMCE_CMD_DBG_IO << 8) | 0x02,
 };
 
 struct mmce_fs_free_space {
@@ -75,6 +96,8 @@ enum mmce_cmds_ioctl {
 
 //Called through devctl
 int mmce_cmd_ping(void);
+int mmce_cmd_get_caps(void);
+int mmce_cmd_dbg_io(const u8 *wr, int wlen, u8 *rd, int rmax, int *flags);
 int mmce_cmd_get_status(void);
 int mmce_cmd_get_card(void);
 int mmce_cmd_set_card(u8 type, u8 mode, u16 num);

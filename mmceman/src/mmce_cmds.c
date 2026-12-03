@@ -8,6 +8,9 @@
 
 #include "module_debug.h"
 
+//Capability byte per port (2, 3) from the last PING; -1 = not asked yet
+static int mmce_caps[2] = {-1, -1};
+
 int mmce_cmd_ping(void)
 {
     int res;
@@ -36,6 +39,10 @@ int mmce_cmd_ping(void)
     //bits 8-0: revision id
     if (rdbuf[0x1] == MMCE_REPLY_CONST) {
         res = rdbuf[0x3] << 16 | rdbuf[0x4] << 8 | rdbuf[0x5];
+        if ((rdbuf[0x2] & MMCE_CAPS_SIGNATURE_MASK) == MMCE_CAPS_SIGNATURE)
+            mmce_caps[mmce_sio2_get_port() & 1] = rdbuf[0x2];
+        else
+            mmce_caps[mmce_sio2_get_port() & 1] = 0;
     } else {
         DPRINTF("%s ERROR: Invalid response from card. Got 0x%x, Expected 0x%x\n", __func__, rdbuf[0x1], MMCE_REPLY_CONST);
         res = -1;
@@ -371,4 +378,60 @@ int mmce_cmd_fs_getfree(struct mmce_fs_free_space *out)
     DPRINTF("%s total: %u MB, free: %u MB\n", __func__, (u32)(total >> 20), (u32)(free >> 20));
 
     return 0;
+}
+
+int mmce_cmd_get_caps(void)
+{
+    int caps = mmce_caps[mmce_sio2_get_port() & 1];
+
+    if (caps < 0) {
+        if (mmce_cmd_ping() == -1)
+            return -EIO;
+        caps = mmce_caps[mmce_sio2_get_port() & 1];
+    }
+    return caps;
+}
+
+//One exchange: wlen + rmax <= MMCE_DBG_IO_MAX. Returns bytes read into rd.
+int mmce_cmd_dbg_io(const u8 *wr, int wlen, u8 *rd, int rmax, int *flags)
+{
+    int res;
+    int n;
+    int size = 7 + wlen + rmax;
+
+    u8 wrbuf[7 + MMCE_DBG_IO_MAX];
+    u8 rdbuf[7 + MMCE_DBG_IO_MAX];
+
+    if (wlen < 0 || rmax < 0 || wlen + rmax > MMCE_DBG_IO_MAX)
+        return -EINVAL;
+
+    memset(wrbuf, 0, size);
+    wrbuf[0x0] = MMCE_ID;           //identifier
+    wrbuf[0x1] = MMCE_CMD_DBG_IO;   //command
+    wrbuf[0x2] = MMCE_RESERVED;     //reserved byte
+    wrbuf[0x3] = wlen;
+    memcpy(&wrbuf[0x4], wr, wlen);
+    wrbuf[0x4 + wlen] = rmax;
+
+    mmce_sio2_lock();
+    res = mmce_sio2_tx_rx_pio(size, size, wrbuf, rdbuf, &timeout_200ms);
+    mmce_sio2_unlock();
+    //On failure ask PING again next time: the card may have been swapped
+    if (res == -1) {
+        DPRINTF("%s ERROR: Timedout waiting for /ACK\n", __func__);
+        mmce_caps[mmce_sio2_get_port() & 1] = -1;
+        return -EIO;
+    }
+
+    n = rdbuf[0x5 + wlen];
+    if (rdbuf[0x1] != MMCE_REPLY_CONST || rdbuf[size - 1] != 0xFF || n > rmax) {
+        DPRINTF("%s ERROR: Invalid response from card. Got 0x%x 0x%x\n", __func__, rdbuf[0x1], rdbuf[size - 1]);
+        mmce_caps[mmce_sio2_get_port() & 1] = -1;
+        return -EIO;
+    }
+
+    memcpy(rd, &rdbuf[0x6 + wlen], n);
+    *flags = rdbuf[0x2];
+
+    return n;
 }

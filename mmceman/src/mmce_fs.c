@@ -1121,6 +1121,46 @@ int mmce_fs_devctl(iomanX_iop_file_t *fd, const char *name, int cmd, void *arg, 
             res = mmce_cmd_fs_getfree((struct mmce_fs_free_space *)buf);
         break;
 
+        case MMCE_DEVCTL_CAPS:
+            res = mmce_cmd_get_caps();
+        break;
+
+        case MMCE_DEVCTL_DBG_IO:
+        {
+            const u8 *wr = (const u8 *)arg;
+            u8 *rd = (u8 *)buf;
+            int wleft = (arg != NULL) ? (int)arglen : 0;
+            int rleft = (buf != NULL) ? (int)buflen : 0;
+            int got = 0;
+            int flags = 0;
+
+            res = mmce_cmd_get_caps();
+            if (res < 0)
+                break;
+            if (!(res & MMCE_CAP_DBG_IO)) {
+                res = -ENOTSUP;
+                break;
+            }
+
+            //Read while the card has data and buf has room, write the rest
+            do {
+                int rmax = rleft > MMCE_DBG_IO_RMAX ? MMCE_DBG_IO_RMAX : rleft;
+                int wlen = wleft > MMCE_DBG_IO_MAX - rmax ? MMCE_DBG_IO_MAX - rmax : wleft;
+
+                res = mmce_cmd_dbg_io(wr, wlen, rd + got, rmax, &flags);
+                if (res < 0)
+                    break;
+                wr += wlen;
+                wleft -= wlen;
+                got += res;
+                rleft = (res < rmax) ? 0 : rleft - res;
+            } while (wleft > 0 || rleft > 0);
+
+            if (res >= 0)
+                res = got | (flags << 16);
+        }
+        break;
+
         case MMCE_SETTINGS_ACK_WAIT_CYCLES:
             args = *(u32*)arg;
             mmce_sio2_update_ack_wait_cycles(args);
