@@ -423,9 +423,11 @@ int mmce_cmd_dbg_io(const u8 *wr, int wlen, u8 *rd, int rmax, int *flags)
         return -EIO;
     }
 
+    //The last byte is the card's memory card terminator, which mcman changes
+    //with command 0x27, so like the other commands it is not checked
     n = rdbuf[0x5 + wlen];
-    if (rdbuf[0x1] != MMCE_REPLY_CONST || rdbuf[size - 1] != 0xFF || n > rmax) {
-        DPRINTF("%s ERROR: Invalid response from card. Got 0x%x 0x%x\n", __func__, rdbuf[0x1], rdbuf[size - 1]);
+    if (rdbuf[0x1] != MMCE_REPLY_CONST || n > rmax) {
+        DPRINTF("%s ERROR: Invalid response from card. Got 0x%x, n %d\n", __func__, rdbuf[0x1], n);
         mmce_caps[mmce_sio2_get_port() & 1] = -1;
         return -EIO;
     }
